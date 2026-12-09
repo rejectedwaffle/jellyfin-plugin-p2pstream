@@ -1,44 +1,52 @@
 [
     {
-        "guid": "fb38a8c4-7fa6-48e6-9c52-c093e7263aff",
-        "name": "P2P Stream",
-        "description": "Stream torrents straight into Jellyfin. Built-in torrent sources (no extra software), TMDB catalogs as libraries, search for any movie or show from the Jellyfin search bar, and Burst-style quality filters.",
-        "overview": "Stream torrents on demand, Elementum-style.",
-        "owner": "rejectedwaffle",
-        "category": "General",
-        "versions": [
-            {
-                "version": "0.8.0.0",
-                "changelog": "What's new\n- Subtitles when a release has none. With a Jellyfin subtitle plugin such as OpenSubtitles installed, a subtitle in your language is fetched when you play a release that has none. Only for what you play, so a free account's daily limit goes a long way.\n- A Subtitles box on every version. Downloaded subtitles and your own subtitle files appear whichever version you pick.\n- Your pick lasts until you finish. A version you choose keeps playing until you've watched the title to the end; then Auto goes back to the best match. Meanwhile Auto says \"your pick\".\n- A tidier settings page. Nine tabs, one per job (Status, Catalogs, Search, Sources, Quality, Playback, Network, Storage, Accounts), cards in two fixed columns, and short help text with a \"more\" link.\n- Disk space at a glance. Status and Storage show how much of the disk is used and how much is left.\n- Search libraries clean themselves up. Titles a search added that nobody played are removed after the number of days you set, or straight away with Clean up now.\n\nBetter behaviour\n- Only people's searches add titles; scripts and request tools using an API key no longer do.\n- Releases from a slow source are added to the title's list when they arrive, instead of being dropped.\n- Auto and the \"Best 4K / 1080p\" entries show the full release name.\n- Source rows start collapsed; \"change address\" opens the address box.",
-                "targetAbi": "12.4.0.0",
-                "sourceUrl": "https://github.com/rejectedwaffle/jellyfin-plugin-p2pstream/releases/download/v0.8.0.0/p2pstream_0.8.0.0.zip",
-                "checksum": "2e7b1f67588399a6e9517998aa6f983a",
-                "timestamp": "2026-11-27T04:29:06Z"
-            },
-            {
-                "version": "0.7.0.0",
-                "changelog": "What's new\n- Playing away from home just works. Stream links use the address each device reached Jellyfin by, so a phone outside your network plays through your reverse proxy without any setting.\n- Version choices are per person. A version you pick is remembered for you; everyone else keeps getting the best match.\n- Hide the search libraries from the home screen while keeping their titles in Jellyfin search (Libraries tab).\n\nFaster and more reliable\n- First plays start sooner: searches no longer wait for a site that isn't answering (it's skipped for a few minutes), and peers are connected faster.\n- Each torrent downloads into its own folder.\n- Season packs play the right episode.\n- Catalogs that share a folder no longer remove each other's titles, and catalog collections only change collections the plugin made.\n- Making a new stream token updates every link in about a minute instead of up to an hour.\n\nSecurity\n- Playback and the Version menu respect each user's library access.\n- Stream links shown to apps no longer contain the stream token. New tokens are made on the server, with an option to stop old links at once.\n- Links from search results and torrents can't reach devices on your home network, and .torrent downloads are size-limited.\n- Searches set to go through the proxy never fall back to a direct connection.\n\nPlus smaller fixes for subtitle files, Trakt sign-in, the torrent limit, cache sizes, log messages and setting descriptions.",
-                "targetAbi": "12.4.0.0",
-                "sourceUrl": "https://github.com/rejectedwaffle/jellyfin-plugin-p2pstream/releases/download/v0.7.0.0/p2pstream_0.7.0.0.zip",
-                "checksum": "f1bb9fece64c6bdabd9bb9519ebd6476",
-                "timestamp": "2026-11-25T02:20:28Z"
-            },
-            {
-                "version": "0.6.0.0",
-                "changelog": "Pre-loads the next episode, playback safety fixes for season packs and subtitle files, subtitles for torrents you add, Trakt without a Client Secret, and removing unused catalog folders. See the release notes.",
-                "targetAbi": "12.4.0.0",
-                "sourceUrl": "https://github.com/rejectedwaffle/jellyfin-plugin-p2pstream/releases/download/v0.6.0.0/p2pstream_0.6.0.0.zip",
-                "checksum": "f23179a8b1770e1e5db22d4845e91e61",
-                "timestamp": "2026-11-25T00:01:25Z"
-            },
-            {
-                "version": "0.5.0.0",
-                "changelog": "First public release: on-demand torrent streaming with built-in sources, catalogs, Version menu, fast starts, release subtitles, VPN privacy and port forwarding. See the release notes.",
-                "targetAbi": "12.4.0.0",
-                "sourceUrl": "https://github.com/rejectedwaffle/jellyfin-plugin-p2pstream/releases/download/v0.5.0.0/p2pstream_0.5.0.0.zip",
-                "checksum": "dd3d289241671624cfa65ceb539a3bf5",
-                "timestamp": "2026-11-24T10:42:27Z"
-            }
-        ]
+        "guid":  "fb38a8c4-7fa6-48e6-9c52-c093e7263aff",
+        "name":  "P2P Stream",
+        "description":  "Stream torrents straight into Jellyfin. Built-in torrent sources (no extra software), TMDB catalogs as libraries, search for any movie or show from the Jellyfin search bar, and Burst-style quality filters.",
+        "overview":  "Stream torrents on demand, Elementum-style.",
+        "owner":  "rejectedwaffle",
+        "category":  "General",
+        "versions":  [
+                         {
+                             "version":  "0.9.0.0",
+                             "changelog":  "What\u0027s new\n- Real seeder counts. Torrent sites\u0027 seeder numbers are often out of date, so the plugin asks the trackers how many seeders the top releases really have before Auto picks. The Version menu shows them as \"seeds live\", a release with no real seeders drops out, and counts from sites known to run high rank lower until they\u0027re checked. (Quality tab: Check live seeders, on by default.)\n- Quicker starts that don\u0027t get stuck. Auto tries the two best releases at once and plays whichever downloads fast enough first. A release that turns out dead or too slow is dropped within seconds and the next one is tried, and releases with almost no live seeders are skipped.\n- Messages while a title starts. A short message on the screen of whoever pressed Play says what\u0027s happening: the release being tried, peers and speed, moving on from a slow one. Opening a title while its live counts are still being checked gives a message when the Version list is complete. The Jellyfin web app in a browser shows these; the Android app and some TV apps can\u0027t. (Playback tab: Show what is happening while a title starts.)\n- Two new sources: Torrents-CSV (an open torrent database with accurate counts) and BitSearch (a search engine built from the DHT, which finds releases sites have dropped).\n- Disk space guard. Before a film starts, the plugin checks it will fit, counting what the titles being watched still need. Auto picks a smaller release when the best one won\u0027t fit, and a version you picked that won\u0027t fit is refused with a message. The Status and Storage tabs warn when space runs low.\n- Jellyfin\u0027s own files on the Storage tab: artwork (with the part that belongs to the plugin\u0027s titles), image cache, transcodes, database and logs.\n- Subtitles in sync. When a subtitle is fetched, one made for a release like the one playing (same group, source, cut and resolution) is preferred over the most downloaded one.\n- Pre-loading follows the device. Opening a title pre-loads the release that device will actually play: your pick, the device\u0027s limit, or Auto\u0027s.\n\nBetter behaviour\n- The Version menu is sorted by resolution, and releases that don\u0027t state one show \"Unknown\".\n- A version you picked that can\u0027t connect to any peers is cleared and Auto plays instead, with a message saying so.\n- The next-episode pre-load tries one release at a time, so it never competes with the episode that\u0027s playing.\n- A higher minimum for 4K is on by default (20 seeders), so a thinly seeded 4K release is tried after the best 1080p one.\n- Releases from an indexer that doesn\u0027t report seeders are no longer filtered out as having none.\n- When no releases are found for a title, that answer is kept for 90 seconds, so a player that keeps retrying doesn\u0027t send every source a new search each time (sites start refusing).\n- A title renamed on TMDB no longer shows up twice in a catalog.\n- Settings page on phones: storage rows no longer overlap, and device names are picked from a real drop-down.\n\nFixes\n- A title that\u0027s playing or paused keeps its torrent. Before, a torrent could be stopped or removed mid-episode when Jellyfin had already read far ahead or the player was paused. Now stopping, idle removal and the torrent and disk limits all wait until the player is closed.\n- Fixed a loop that could keep a CPU core busy while a slow release was being checked, which could make the server stop answering.\n- A release whose first read fails is tried again instead of being called too slow and skipped.\n- Torrent clean-up runs one at a time, and a removal that hangs no longer blocks new starts.\n- Tracker checks recover by themselves after a tracker stops answering.\n- Torrents still connecting when the VPN reconnects are restarted too.\n- Download folders left behind by a removal that didn\u0027t finish are deleted at the next clean-up (unless \"Keep downloaded files after torrents are removed\" is on).\n\nSecurity\n- A torrent can\u0027t make the plugin read or write files outside its download folder, whatever its files are named.\n- A download link that doesn\u0027t point at one of your own sources or indexers can only reach public internet addresses, not devices on your network.",
+                             "targetAbi":  "12.4.0.0",
+                             "sourceUrl":  "https://github.com/rejectedwaffle/jellyfin-plugin-p2pstream/releases/download/v0.9.0.0/p2pstream_0.9.0.0.zip",
+                             "checksum":  "b81dbe69e6b74087ad79bffab460b923",
+                             "timestamp":  "2026-12-09T00:34:05Z"
+                         },
+                         {
+                             "version":  "0.8.0.0",
+                             "changelog":  "What\u0027s new\n- Subtitles when a release has none. With a Jellyfin subtitle plugin such as OpenSubtitles installed, a subtitle in your language is fetched when you play a release that has none. Only for what you play, so a free account\u0027s daily limit goes a long way.\n- A Subtitles box on every version. Downloaded subtitles and your own subtitle files appear whichever version you pick.\n- Your pick lasts until you finish. A version you choose keeps playing until you\u0027ve watched the title to the end; then Auto goes back to the best match. Meanwhile Auto says \"your pick\".\n- A tidier settings page. Nine tabs, one per job (Status, Catalogs, Search, Sources, Quality, Playback, Network, Storage, Accounts), cards in two fixed columns, and short help text with a \"more\" link.\n- Disk space at a glance. Status and Storage show how much of the disk is used and how much is left.\n- Search libraries clean themselves up. Titles a search added that nobody played are removed after the number of days you set, or straight away with Clean up now.\n\nBetter behaviour\n- Only people\u0027s searches add titles; scripts and request tools using an API key no longer do.\n- Releases from a slow source are added to the title\u0027s list when they arrive, instead of being dropped.\n- Auto and the \"Best 4K / 1080p\" entries show the full release name.\n- Source rows start collapsed; \"change address\" opens the address box.",
+                             "targetAbi":  "12.4.0.0",
+                             "sourceUrl":  "https://github.com/rejectedwaffle/jellyfin-plugin-p2pstream/releases/download/v0.8.0.0/p2pstream_0.8.0.0.zip",
+                             "checksum":  "2e7b1f67588399a6e9517998aa6f983a",
+                             "timestamp":  "2026-11-27T04:29:06Z"
+                         },
+                         {
+                             "version":  "0.7.0.0",
+                             "changelog":  "What\u0027s new\n- Playing away from home just works. Stream links use the address each device reached Jellyfin by, so a phone outside your network plays through your reverse proxy without any setting.\n- Version choices are per person. A version you pick is remembered for you; everyone else keeps getting the best match.\n- Hide the search libraries from the home screen while keeping their titles in Jellyfin search (Libraries tab).\n\nFaster and more reliable\n- First plays start sooner: searches no longer wait for a site that isn\u0027t answering (it\u0027s skipped for a few minutes), and peers are connected faster.\n- Each torrent downloads into its own folder.\n- Season packs play the right episode.\n- Catalogs that share a folder no longer remove each other\u0027s titles, and catalog collections only change collections the plugin made.\n- Making a new stream token updates every link in about a minute instead of up to an hour.\n\nSecurity\n- Playback and the Version menu respect each user\u0027s library access.\n- Stream links shown to apps no longer contain the stream token. New tokens are made on the server, with an option to stop old links at once.\n- Links from search results and torrents can\u0027t reach devices on your home network, and .torrent downloads are size-limited.\n- Searches set to go through the proxy never fall back to a direct connection.\n\nPlus smaller fixes for subtitle files, Trakt sign-in, the torrent limit, cache sizes, log messages and setting descriptions.",
+                             "targetAbi":  "12.4.0.0",
+                             "sourceUrl":  "https://github.com/rejectedwaffle/jellyfin-plugin-p2pstream/releases/download/v0.7.0.0/p2pstream_0.7.0.0.zip",
+                             "checksum":  "f1bb9fece64c6bdabd9bb9519ebd6476",
+                             "timestamp":  "2026-11-25T02:20:28Z"
+                         },
+                         {
+                             "version":  "0.6.0.0",
+                             "changelog":  "Pre-loads the next episode, playback safety fixes for season packs and subtitle files, subtitles for torrents you add, Trakt without a Client Secret, and removing unused catalog folders. See the release notes.",
+                             "targetAbi":  "12.4.0.0",
+                             "sourceUrl":  "https://github.com/rejectedwaffle/jellyfin-plugin-p2pstream/releases/download/v0.6.0.0/p2pstream_0.6.0.0.zip",
+                             "checksum":  "f23179a8b1770e1e5db22d4845e91e61",
+                             "timestamp":  "2026-11-25T00:01:25Z"
+                         },
+                         {
+                             "version":  "0.5.0.0",
+                             "changelog":  "First public release: on-demand torrent streaming with built-in sources, catalogs, Version menu, fast starts, release subtitles, VPN privacy and port forwarding. See the release notes.",
+                             "targetAbi":  "12.4.0.0",
+                             "sourceUrl":  "https://github.com/rejectedwaffle/jellyfin-plugin-p2pstream/releases/download/v0.5.0.0/p2pstream_0.5.0.0.zip",
+                             "checksum":  "dd3d289241671624cfa65ceb539a3bf5",
+                             "timestamp":  "2026-11-24T10:42:27Z"
+                         }
+                     ]
     }
 ]
