@@ -796,36 +796,47 @@ public sealed class TorrentEngine : IHostedService, IAsyncDisposable
     /// have just been picked for a player that hasn't opened it yet, or be the other half of a start-up race).
     /// </summary>
     private static bool Removable(TorrentSession s, string? except) =>
-        s.ActiveStreams == 0 && s.InfoHash != except && DateTime.UtcNow - s.Started > TimeSpan.FromSeconds(30) && !IsPlaying(s.InfoHash);
-
-    /// <summary>Gets or sets where the info hashes of titles someone has playing or paused come from (see PlayingTitles).</summary>
-    internal static Func<IReadOnlySet<string>>? PlayingHashes { get; set; }
+        s.ActiveStreams == 0 && s.InfoHash != except && DateTime.UtcNow - s.Started > TimeSpan.FromSeconds(30) && !IsPlaying(s);
 
     /// <summary>
-    /// True if someone has this torrent's title playing or paused in Jellyfin, even if nothing reads it now (Jellyfin
-    /// may have read the whole file ahead, or the player is paused).
+    /// Gets or sets where the titles someone has playing or paused in Jellyfin come from (see PlayingTitles): their
+    /// request keys, and the info hashes of torrents added by hand.
     /// </summary>
-    internal static bool IsPlaying(string infoHash)
+    internal static Func<IReadOnlySet<string>>? PlayingKeys { get; set; }
+
+    /// <summary>
+    /// The files of this torrent a player has playing or paused in Jellyfin, even if nothing reads them now (Jellyfin
+    /// may have read the whole file ahead, or the player is paused). Only files this torrent itself served to that
+    /// title count, so another device playing the same title from another release doesn't move the protection.
+    /// </summary>
+    internal static IReadOnlyList<ITorrentManagerFile> PlayingFiles(TorrentSession s)
     {
         try
         {
-            return PlayingHashes?.Invoke().Contains(infoHash) == true;
+            return PlayingKeys?.Invoke() is { Count: > 0 } playing ? s.PlayedFilesFor(playing) : [];
         }
         catch (Exception)
         {
-            return false;
+            return []; // never blocks clean-up on an error
         }
     }
 
+    /// <summary>True if someone has this torrent playing or paused in Jellyfin (see <see cref="PlayingFiles"/>).</summary>
+    internal static bool IsPlaying(TorrentSession s) => PlayingFiles(s).Count > 0;
+
+    /// <summary>True if this torrent is being read, or is playing or paused in Jellyfin: it must not be removed.</summary>
+    public bool InUse(string infoHash) => _sessions.TryGetValue(infoHash, out var s) && (s.ActiveStreams > 0 || IsPlaying(s));
+
     /// <summary>
     /// Space the titles being watched will still take, apart from <paramref name="except"/>: the part of each watched
-    /// file not yet allocated on the disk. Where files take their full size at once this is 0 (free space already
-    /// counts them); where they grow as pieces arrive it's what's still to come.
+    /// file not yet allocated on the disk (paused ones and ones playing from what Jellyfin already read too: they keep
+    /// downloading). Where files take their full size at once this is 0 (free space already counts them); where they
+    /// grow as pieces arrive it's what's still to come.
     /// </summary>
     public long PromisedBytes(string? except = null) =>
         _sessions.Values
-            .Where(s => s.ActiveStreams > 0 && s.InfoHash != except)
-            .Sum(s => s.FilesBeingWatched.Sum(f => Math.Max(0, f.Length - DiskSpace.AllocatedBytes(f.FullPath))));
+            .Where(s => s.InfoHash != except)
+            .Sum(s => s.FilesBeingWatched.Union(PlayingFiles(s)).Sum(f => Math.Max(0, f.Length - DiskSpace.AllocatedBytes(f.FullPath))));
 
     /// <summary>What's still to download of one file (its size less the whole pieces already on disk).</summary>
     public static long RemainingBytes(TorrentManager m, int fileIndex)
@@ -916,7 +927,7 @@ public sealed class TorrentEngine : IHostedService, IAsyncDisposable
         try
         {
             var idle = TimeSpan.FromMinutes(Math.Max(1, Config.IdleTimeoutMinutes));
-            foreach (var s in _sessions.Values.Where(s => s.ActiveStreams == 0 && DateTime.UtcNow - s.LastAccess > idle && !IsPlaying(s.InfoHash)).ToList())
+            foreach (var s in _sessions.Values.Where(s => s.ActiveStreams == 0 && DateTime.UtcNow - s.LastAccess > idle && !IsPlaying(s)).ToList())
             {
                 _logger.LogInformation("Torrent {Hash} idle, removing", s.InfoHash);
                 await RemoveAsync(s.InfoHash, !Config.KeepFilesAfterPlayback).ConfigureAwait(false);
@@ -924,7 +935,7 @@ public sealed class TorrentEngine : IHostedService, IAsyncDisposable
 
             await EnforceDiskCapAsync().ConfigureAwait(false);
             PruneOldFiles();
-            DeleteLeftoverFolders();
+            await DeleteLeftoverFoldersAsync().ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -937,42 +948,66 @@ public sealed class TorrentEngine : IHostedService, IAsyncDisposable
     }
 
     /// <summary>
-    /// Deletes download folders no torrent owns any more (a removal that failed, or ran while Jellyfin shut down): only
-    /// the plugin's own info-hash folders, untouched for 10 minutes, and never with "Keep downloaded files" on.
+    /// Deletes the download folders of torrents whose removal was meant to delete their data but didn't (the removal
+    /// failed, or the folder couldn't be deleted then). Those stay listed in downloads.json; a torrent removed with its
+    /// files kept ("Keep downloaded files", or a removal that keeps data) isn't listed, so its folder is left alone.
+    /// Checked under the engine lock, so a torrent being started again in the same folder is never deleted under it.
     /// </summary>
-    private void DeleteLeftoverFolders()
+    private async Task DeleteLeftoverFoldersAsync()
     {
-        var root = Plugin.Instance?.DownloadPath;
-        if (Config.KeepFilesAfterPlayback || Volatile.Read(ref _starting) > 0 || string.IsNullOrEmpty(root) || !Directory.Exists(root))
+        List<string> listed;
+        lock (_manifestLock)
         {
-            return;
+            listed = LoadManifest().Keys.ToList();
         }
 
-        var owned = new HashSet<string>(_sessions.Keys, StringComparer.OrdinalIgnoreCase);
-        owned.UnionWith(_removing.Keys);
-        foreach (var m in _engine?.Torrents.ToList() ?? [])
+        foreach (var hash in listed)
         {
-            owned.Add(Hash(m));
-        }
-
-        foreach (var dir in Directory.GetDirectories(root))
-        {
-            var name = Path.GetFileName(dir);
-            if (name.Length is not (40 or 64) || !name.All(char.IsAsciiHexDigit) || owned.Contains(name)
-                || DateTime.UtcNow - Directory.GetLastWriteTimeUtc(dir) < TimeSpan.FromMinutes(10))
+            if (_sessions.ContainsKey(hash) || _removing.ContainsKey(hash) || !await _engineLock.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false))
             {
                 continue;
             }
 
             try
             {
-                var mb = FolderSize(dir) >> 20;
-                Directory.Delete(dir, true);
-                _logger.LogInformation("Deleted a leftover download folder no torrent uses ({Name}, {Mb} MB)", name, mb);
+                if (_sessions.ContainsKey(hash) || _removing.ContainsKey(hash) || (_engine?.Torrents.Any(m => Hash(m).Equals(hash, StringComparison.OrdinalIgnoreCase)) ?? true))
+                {
+                    continue; // in use (or being started) after all
+                }
+
+                string dir;
+                try
+                {
+                    dir = TorrentDirectory(hash);
+                }
+                catch (ArgumentException)
+                {
+                    Untrack(hash); // not one of ours
+                    continue;
+                }
+
+                if (Directory.Exists(dir) && DateTime.UtcNow - Directory.GetLastWriteTimeUtc(dir) < TimeSpan.FromMinutes(10))
+                {
+                    continue;
+                }
+
+                var mb = Directory.Exists(dir) ? FolderSize(dir) >> 20 : 0;
+                if (DeleteTorrentDirectory(hash))
+                {
+                    Untrack(hash);
+                    if (mb > 0)
+                    {
+                        _logger.LogInformation("Deleted the leftover download folder of a removed torrent ({Hash}, {Mb} MB)", hash, mb);
+                    }
+                }
             }
             catch (Exception ex)
             {
-                _logger.LogWarning("Could not delete the leftover download folder {Name}: {Message}", name, ex.Message);
+                _logger.LogWarning("Could not delete the leftover download folder {Hash}: {Message}", hash, ex.Message);
+            }
+            finally
+            {
+                _engineLock.Release();
             }
         }
     }
@@ -1004,8 +1039,11 @@ public sealed class TorrentEngine : IHostedService, IAsyncDisposable
         return Path.Combine(Plugin.Instance!.DownloadPath, hash);
     }
 
-    /// <summary>Deletes a torrent's own folder (after its files were removed), never anything outside the download folder.</summary>
-    private void DeleteTorrentDirectory(string infoHash)
+    /// <summary>
+    /// Deletes a torrent's own folder (after its files were removed), never anything outside the download folder.
+    /// Returns true if the folder is gone.
+    /// </summary>
+    private bool DeleteTorrentDirectory(string infoHash)
     {
         try
         {
@@ -1015,10 +1053,25 @@ public sealed class TorrentEngine : IHostedService, IAsyncDisposable
             {
                 Directory.Delete(dir, true);
             }
+
+            return !Directory.Exists(dir);
         }
         catch (Exception ex)
         {
             _logger.LogDebug("Could not remove the folder of {Hash}: {Message}", infoHash, ex.Message);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// After a removal: a torrent whose data was to be deleted stays listed in downloads.json until its folder is gone
+    /// (the clean-up tries again later); one whose data was kept is forgotten, so its folder is never deleted.
+    /// </summary>
+    private void FinishRemoval(string hash, bool deleteData)
+    {
+        if (!deleteData || DeleteTorrentDirectory(hash))
+        {
+            Untrack(hash);
         }
     }
 
@@ -1066,12 +1119,11 @@ public sealed class TorrentEngine : IHostedService, IAsyncDisposable
                         // Only after it really left the engine, and not if the same torrent was started again meanwhile.
                         if (t.Status == TaskStatus.RanToCompletion && !_sessions.ContainsKey(hash))
                         {
-                            if (deleteData)
-                            {
-                                DeleteTorrentDirectory(hash);
-                            }
-
-                            Untrack(hash);
+                            FinishRemoval(hash, deleteData);
+                        }
+                        else if (!deleteData && !_sessions.ContainsKey(hash))
+                        {
+                            Untrack(hash); // its files were to be kept: never the leftover clean-up's to delete
                         }
 
                         _removing.TryRemove(hash, out _);
@@ -1081,16 +1133,21 @@ public sealed class TorrentEngine : IHostedService, IAsyncDisposable
             }
 
             await removal.ConfigureAwait(false);
-            if (deleteData)
-            {
-                DeleteTorrentDirectory(Hash(manager));
-            }
-
-            Untrack(Hash(manager));
+            FinishRemoval(Hash(manager), deleteData);
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Failed removing torrent");
+            if (!deleteData)
+            {
+                try
+                {
+                    Untrack(Hash(manager)); // its files were to be kept: never the leftover clean-up's to delete
+                }
+                catch (Exception)
+                {
+                }
+            }
         }
         finally
         {

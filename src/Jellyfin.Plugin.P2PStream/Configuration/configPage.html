@@ -491,7 +491,7 @@
                                 </div>
                                 <div class="inputContainer">
                                     <input is="emby-input" type="text" data-key="ListenPortFile" label="Forwarded port file (optional)" autocomplete="off" />
-                                    <div class="fieldDescription">Through a VPN, peers can only connect to you on the port the VPN forwards. If your VPN's port-forwarding script writes that port to a file, put the file's path here (e.g. /run/pia-port). It's checked every 15 seconds and used instead of the listen port.</div>
+                                    <div class="fieldDescription">Through a VPN, peers can only connect to you on the port the VPN forwards. If your VPN's port-forwarding script writes that port to a file, put the file's path here (e.g. /run/vpn-port). It's checked every 15 seconds and used instead of the listen port.</div>
                                 </div>
                                 <div id="p2pPortFileStatus" class="p2p-netstatus"></div>
                             </div>
@@ -555,7 +555,7 @@
                                 <h3><span class="material-icons">folder</span>Folders</h3>
                                 <div class="inputContainer">
                                     <input is="emby-input" type="text" data-key="DownloadPath" label="Download folder (blank = plugin data folder)" />
-                                    <div class="fieldDescription">Where torrents download to while they're watched.</div>
+                                    <div class="fieldDescription">Where torrents download to while they're watched. A change takes effect after Jellyfin restarts.</div>
                                 </div>
                                 <div class="inputContainer">
                                     <input is="emby-input" type="text" data-key="CatalogPath" label="Catalog folder (blank = plugin data folder)" />

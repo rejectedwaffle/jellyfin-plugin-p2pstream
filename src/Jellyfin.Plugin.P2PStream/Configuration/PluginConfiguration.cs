@@ -90,7 +90,7 @@ public class PluginConfiguration : BasePluginConfiguration
 
     /// <summary>
     /// Gets or sets a file holding the port to listen on instead (optional). A VPN's port-forwarding script writes the
-    /// port it was given there (gluetun, PIA or ProtonVPN scripts and the like); it's checked every 15 seconds.
+    /// port it was given there (the scripts VPN containers and VPN apps provide); it's checked every 15 seconds.
     /// </summary>
     public string ListenPortFile { get; set; } = string.Empty;
 

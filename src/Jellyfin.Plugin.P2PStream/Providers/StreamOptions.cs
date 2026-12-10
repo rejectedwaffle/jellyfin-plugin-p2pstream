@@ -128,12 +128,14 @@ public sealed class StreamOptions
         }
 
         parts.Add(r.Origin);
-        var name = r.DisplayTitle; // the fullest name known (another site may have cut it short)
-        var title = name.Length > 90 ? name[..87] + "..." : name;
-        return string.Join(" · ", parts) + " — " + title;
+        // The full name, however long (the fullest known: another site may have cut it short).
+        return string.Join(" · ", parts) + " — " + r.DisplayTitle;
     }
 
     /// <summary>The ranking rules plus which sources are searched: a list made under other ones is searched again.</summary>
+    /// <summary>"Nothing found" holds only under the settings and sources it was found with: changing them searches again.</summary>
+    private static string NothingFoundKey(MediaRequest request) => request.Key + "|" + ListStamp();
+
     private static string ListStamp()
     {
         var c = Plugin.Instance!.Configuration;
@@ -174,7 +176,7 @@ public sealed class StreamOptions
 
         // Nothing was found a moment ago: a player retrying every few seconds shouldn't search every site each time
         // (sites start refusing). Searched again once this has passed.
-        if (_nothingFound.TryGetValue(request.Key, out var emptyAt) && DateTime.UtcNow - emptyAt < NothingFoundFor)
+        if (_nothingFound.TryGetValue(NothingFoundKey(request), out var emptyAt) && DateTime.UtcNow - emptyAt < NothingFoundFor)
         {
             return Task.FromResult(new List<ReleaseCandidate>());
         }
@@ -371,14 +373,17 @@ public sealed class StreamOptions
             var found = new List<ReleaseCandidate>();
             var foundLock = new object();
             var stamp = ListStamp();
+            var resultsIn = false; // the quick sources' list is made (a late arrival before that is merged into it)
             void AddLate(string source, List<ReleaseCandidate> late)
             {
                 List<ReleaseCandidate> merged;
+                bool listMade;
                 lock (foundLock)
                 {
                     found = Dedupe(found.Concat(late));
                     RememberAll(found);
                     merged = Pick(ReleaseRanker.Rank(found, request));
+                    listMade = resultsIn;
                 }
 
                 // Only into a list that's still current (not one ranked under other settings, or already replaced).
@@ -387,6 +392,14 @@ public sealed class StreamOptions
                     _cache[request.Key] = (current.At, merged, stamp);
                     _logger.LogInformation("Added {Count} late releases from {Source} to {Request}", late.Count, source, request);
                     FollowUp(); // their live counts too
+                }
+                else if (merged.Count > 0 && !_cache.ContainsKey(request.Key) && stamp == ListStamp() && listMade)
+                {
+                    // The quick sources found nothing, a slow one did: these releases are the list.
+                    _cache[request.Key] = (DateTime.UtcNow, merged, stamp);
+                    _nothingFound.TryRemove(request.Key + "|" + stamp, out _);
+                    _logger.LogInformation("Found {Count} releases from {Source} for {Request} after the others found none", merged.Count, source, request);
+                    FollowUp();
                 }
             }
 
@@ -523,7 +536,7 @@ public sealed class StreamOptions
             if (list.Count == 0)
             {
                 NotifyLiveCheckFinished(request, found: false); // anyone told "you'll get a message" hears the outcome
-                _nothingFound[request.Key] = DateTime.UtcNow;
+                _nothingFound[request.Key + "|" + stamp] = DateTime.UtcNow;
                 foreach (var old in _nothingFound.Where(e => DateTime.UtcNow - e.Value >= NothingFoundFor).ToList())
                 {
                     _nothingFound.TryRemove(old.Key, out _);
@@ -531,7 +544,22 @@ public sealed class StreamOptions
             }
             else
             {
-                _nothingFound.TryRemove(request.Key, out _);
+                _nothingFound.TryRemove(request.Key + "|" + stamp, out _);
+            }
+
+            List<ReleaseCandidate> arrived;
+            lock (foundLock)
+            {
+                resultsIn = true; // from now on a late arrival into an empty result makes the list itself
+                arrived = list.Count == 0 ? Pick(ReleaseRanker.Rank(found, request)) : [];
+            }
+
+            // A slow source answered in the moment between the empty list and the line above.
+            if (arrived.Count > 0 && !_cache.ContainsKey(request.Key) && stamp == ListStamp())
+            {
+                _cache[request.Key] = (DateTime.UtcNow, arrived, stamp);
+                _nothingFound.TryRemove(request.Key + "|" + stamp, out _);
+                list = arrived;
             }
 
             _logger.LogInformation("Found {Count} streams for {Request}", list.Count, request);

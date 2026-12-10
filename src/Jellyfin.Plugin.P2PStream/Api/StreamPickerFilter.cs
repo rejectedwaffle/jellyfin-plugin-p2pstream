@@ -492,6 +492,13 @@ public sealed partial class StreamPickerFilter : IAsyncActionFilter
             releases = await _options.GetAsync(request, context.HttpContext.RequestAborted).WaitAsync(PlayBudget).ConfigureAwait(false);
         }
 
+        // Nothing found right now (sources not answering, settings that filter everything out): that says nothing about
+        // the pick, so it's kept for next time.
+        if (releases.Count == 0)
+        {
+            return;
+        }
+
         var own = releases.FirstOrDefault(r => StreamOptions.IdFor(r) == ownId);
         if (own is null)
         {

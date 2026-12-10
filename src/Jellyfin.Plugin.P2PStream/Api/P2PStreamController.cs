@@ -116,6 +116,7 @@ public class P2PStreamController : ControllerBase
             return NotFound();
         }
 
+        session.MarkPlayed(session.InfoHash, session.Manager.Files[fileIndex]); // kept while its item plays or is paused
         await ServeAsync(session, fileIndex, playback: true).ConfigureAwait(false);
         return new EmptyResult();
     }
@@ -963,6 +964,11 @@ public class P2PStreamController : ControllerBase
 
         // Jellyfin's forced re-check of the stream while it answers a Play request: give it only the start.
         var checkKey = !probe && PlaybackInfoWindow.IsActive(req.Key) ? req.Key : null;
+        if (!probe)
+        {
+            resolved.Session.MarkPlayed(req.Key, resolved.Session.Manager.Files[resolved.FileIndex]); // kept while this title plays or is paused
+        }
+
         await ServeAsync(resolved.Session, resolved.FileIndex, checkKey, playback: !probe).ConfigureAwait(false);
         return new EmptyResult();
     }

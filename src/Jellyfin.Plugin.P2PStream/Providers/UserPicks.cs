@@ -24,9 +24,25 @@ public sealed class UserPicks
 
     private ConcurrentDictionary<string, Pick> Picks => _picks ??= Load();
 
-    /// <summary>The release this person chose for this title, if they chose one.</summary>
-    public string? Get(string userId, string titleKey) =>
-        Picks.TryGetValue(Key(userId, titleKey), out var p) && DateTime.UtcNow - p.At < KeepFor ? p.ReleaseId : null;
+    /// <summary>
+    /// The release this person chose for this title, if they chose one. Asking counts as using it: the 60 days start
+    /// again (saved at most once a day per pick).
+    /// </summary>
+    public string? Get(string userId, string titleKey)
+    {
+        var key = Key(userId, titleKey);
+        if (!Picks.TryGetValue(key, out var p) || DateTime.UtcNow - p.At >= KeepFor)
+        {
+            return null;
+        }
+
+        if (DateTime.UtcNow - p.At > TimeSpan.FromDays(1) && Picks.TryUpdate(key, p with { At = DateTime.UtcNow }, p))
+        {
+            Save();
+        }
+
+        return p.ReleaseId;
+    }
 
     public void Set(string userId, string titleKey, string releaseId)
     {

@@ -36,7 +36,13 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
 
     public string DefaultCatalogPath => Path.Combine(DataFolderPath, "catalog");
 
-    public string DownloadPath => string.IsNullOrWhiteSpace(Configuration.DownloadPath) ? DefaultDownloadPath : Configuration.DownloadPath;
+    private string? _downloadPath;
+
+    /// <summary>
+    /// Gets the folder torrents download to. Fixed for as long as Jellyfin runs: torrents already running keep their
+    /// files where they started (a new folder takes effect after a restart, so nothing playing breaks).
+    /// </summary>
+    public string DownloadPath => _downloadPath ??= string.IsNullOrWhiteSpace(Configuration.DownloadPath) ? DefaultDownloadPath : Configuration.DownloadPath;
 
     public string CatalogPath => string.IsNullOrWhiteSpace(Configuration.CatalogPath) ? DefaultCatalogPath : Configuration.CatalogPath;
 

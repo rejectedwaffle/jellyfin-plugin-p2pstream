@@ -159,7 +159,7 @@ public static partial class ReleaseRanker
     [GeneratedRegex(@"(?<![A-Za-z])(ITA|ITALIAN|FRENCH|TRUEFRENCH|VFF|VFQ|VFI|VOSTFR|GER|GERMAN|DEUTSCH|SPA|SPANISH|ESP|CASTELLANO|LATINO|RUS|RUSSIAN|HINDI|TAMIL|TELUGU|DUBLADO|TURKISH|ARABIC|POLISH|NORDIC)(?![A-Za-z])", RegexOptions.IgnoreCase)]
     private static partial Regex ForeignLanguage();
 
-    /// <summary>Removes junk some sites put into names (e.g. "The###@ Lord###@ of###@ ...") and extra spaces.</summary>
+    /// <summary>Removes junk some sites put into names (e.g. "Some###@ Film###@ Title###@ ...") and extra spaces.</summary>
     public static string CleanTitle(string title)
     {
         if (string.IsNullOrEmpty(title))

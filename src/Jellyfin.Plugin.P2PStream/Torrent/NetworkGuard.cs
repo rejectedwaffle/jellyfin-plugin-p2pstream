@@ -179,11 +179,9 @@ public static class NetworkGuard
     private static bool IsUp(NetworkInterface nic) =>
         nic.OperationalStatus is OperationalStatus.Up or OperationalStatus.Unknown or OperationalStatus.Dormant; // WireGuard reports "unknown"
 
-    private static readonly string[] VpnNameHints =
-    [
-        "wg", "tun", "tap", "vpn", "wireguard", "pia", "proton", "mullvad", "nord", "surfshark", "expressvpn", "windscribe",
-        "ivpn", "airvpn", "openvpn", "ppp", "ipsec", "tailscale", "zt", "nebula"
-    ];
+    // Kinds of tunnel, never VPN companies: a tunnel named after its provider is found by its type or missing
+    // hardware address below.
+    private static readonly string[] VpnNameHints = ["wg", "tun", "tap", "vpn", "wireguard", "openvpn", "ppp", "ipsec"];
 
     /// <summary>
     /// A VPN tunnel: a VPN-style name, a point-to-point/tunnel type, or (Linux WireGuard and OpenVPN tun devices) no

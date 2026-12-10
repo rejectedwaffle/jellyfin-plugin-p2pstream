@@ -20,6 +20,12 @@ public sealed class ResolutionCache
         _logger = logger;
     }
 
+    /// <summary>
+    /// Gets or sets the check for a torrent being read or playing (set by the resolver). Auto's pick of a title that's
+    /// playing is kept when settings change: the player keeps its file, and Auto picks again after it stops.
+    /// </summary>
+    public Func<string, bool>? InUse { get; set; }
+
     private static string FilePath => Path.Combine(Plugin.Instance!.DataFolderPath, "resolutions.json");
 
     private ConcurrentDictionary<string, Entry> Entries => _entries ??= Load();
@@ -29,7 +35,7 @@ public sealed class ResolutionCache
         if (Entries.TryGetValue(key, out entry!) && DateTime.UtcNow - entry.Created < MaxAge)
         {
             // Auto's own pick, made under other ranking rules or quality settings: let Auto pick again.
-            if (!entry.Chosen && entry.Rules != ReleaseRanker.RulesStamp())
+            if (!entry.Chosen && entry.Rules != ReleaseRanker.RulesStamp() && InUse?.Invoke(entry.InfoHash) != true)
             {
                 _logger.LogInformation("Ranking rules or quality settings changed since Auto picked {Title}; picking again", entry.Title);
                 Remove(key);

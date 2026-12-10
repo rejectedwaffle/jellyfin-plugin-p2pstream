@@ -35,6 +35,7 @@ public sealed class StreamResolver
         _torznab = torznab;
         _options = options;
         _cache = cache;
+        _cache.InUse = engine.InUse;
         _logger = logger;
     }
 
@@ -568,7 +569,7 @@ public sealed class StreamResolver
     /// <summary>Removes a started torrent that isn't used, unless something else reads it or it's <paramref name="keepHash"/>.</summary>
     private async Task DiscardAsync(ResolvedStream stream, string? keepHash)
     {
-        if (stream.Session.ActiveStreams == 0 && !string.Equals(stream.Session.InfoHash, keepHash, StringComparison.OrdinalIgnoreCase))
+        if (!_engine.InUse(stream.Session.InfoHash) && !string.Equals(stream.Session.InfoHash, keepHash, StringComparison.OrdinalIgnoreCase))
         {
             await _engine.RemoveAsync(stream.Session.InfoHash, true).ConfigureAwait(false);
         }
@@ -836,7 +837,7 @@ public sealed class StreamResolver
             if (index < 0)
             {
                 _logger.LogInformation("No matching video file in {Release}", release.Title);
-                if (session.ActiveStreams == 0)
+                if (!_engine.InUse(session.InfoHash))
                 {
                     await _engine.RemoveAsync(source.InfoHash, true).ConfigureAwait(false); // never one that's playing another file
                 }
@@ -857,7 +858,7 @@ public sealed class StreamResolver
                 }
 
                 MarkDead(release, session.InfoHash);
-                if (session.ActiveStreams == 0)
+                if (!_engine.InUse(session.InfoHash)) // a season pack playing another episode (or paused) stays
                 {
                     await _engine.RemoveAsync(source.InfoHash, true).ConfigureAwait(false);
                 }
@@ -927,6 +928,12 @@ public sealed class StreamResolver
             {
                 // A read that fails outright (rather than waiting for data) says nothing about the swarm: seen once
                 // milliseconds after a healthy torrent started. Try once more before giving up on the release.
+                // The VPN dropped (kill switch): says nothing about the release. Fail the request instead of judging it.
+                if (read.IsFaulted && read.Exception?.GetBaseException() is NetworkBlockedException blocked)
+                {
+                    throw blocked;
+                }
+
                 if (read.IsFaulted && !retried && !window.IsCancellationRequested)
                 {
                     retried = true;
@@ -979,13 +986,16 @@ public sealed class StreamResolver
                 }
             }
 
-            // Stopped from outside (another release won the race, or the player left): not a verdict on this release.
+            // Stopped from outside (another release won the race, or the player left), or the VPN dropped meanwhile:
+            // not a verdict on this release.
             ct.ThrowIfCancellationRequested();
+            NetworkGuard.Require();
             LogNotDownloading(session, before, needRate, req, label, read.IsFaulted ? read.Exception?.GetBaseException() : null);
             return false;
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
+            NetworkGuard.Require();
             LogNotDownloading(session, before, needRate, req, label);
             return false;
         }
@@ -1034,7 +1044,7 @@ public sealed class StreamResolver
 
         var size = session.Manager.Files[index].Length;
         var left = Math.Max(0, (DiskSpace.FreeForDownloads() ?? 0) - promised);
-        if (session.ActiveStreams == 0)
+        if (!_engine.InUse(session.InfoHash))
         {
             await _engine.RemoveAsync(session.InfoHash, true).ConfigureAwait(false);
         }
@@ -1056,8 +1066,9 @@ public sealed class StreamResolver
             if (session is not null && entry.FileIndex < session.Manager.Files.Count)
             {
                 // Auto's remembered pick: if it has stopped downloading (its swarm died), search again instead.
-                // Only before playback: not on every range request (seeks) of a title that is already playing.
-                if (!entry.Chosen && session.FilesBeingWatched.Count == 0 && !await DataFlowsAsync(session, entry.FileIndex, req, ct).ConfigureAwait(false))
+                // Only before playback: not on every range request (seeks) of a title that is already playing, nor
+                // when a paused one carries on.
+                if (!entry.Chosen && session.FilesBeingWatched.Count == 0 && !TorrentEngine.IsPlaying(session) && !await DataFlowsAsync(session, entry.FileIndex, req, ct).ConfigureAwait(false))
                 {
                     _deadHashes[entry.InfoHash] = DateTime.UtcNow;
                     _logger.LogWarning("{Title} (remembered for {Request}) isn't downloading any more; picking another release", entry.Title, req);
@@ -1067,6 +1078,10 @@ public sealed class StreamResolver
 
                 return new ResolvedStream(session, entry.FileIndex);
             }
+        }
+        catch (NetworkBlockedException)
+        {
+            throw; // the VPN dropped: the remembered pick is fine, the network isn't
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {

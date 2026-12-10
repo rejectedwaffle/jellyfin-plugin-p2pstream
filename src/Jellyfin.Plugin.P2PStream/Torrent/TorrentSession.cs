@@ -70,6 +70,17 @@ public sealed class TorrentSession
     /// <summary>The files of this torrent someone is watching right now (pre-loads and checks don't count).</summary>
     public IReadOnlyList<ITorrentManagerFile> FilesBeingWatched => _players.Where(kv => kv.Value > 0).Select(kv => kv.Key).ToList();
 
+    // Titles this torrent has played for (the title's request key, or the info hash for a torrent added by hand), and
+    // the file each played. While one of them is playing or paused in Jellyfin, this torrent and that file are kept.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, ITorrentManagerFile> _played = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Records that a player was given <paramref name="file"/> for the title <paramref name="key"/>.</summary>
+    public void MarkPlayed(string key, ITorrentManagerFile file) => _played[key] = file;
+
+    /// <summary>The files this torrent played for any of the titles in <paramref name="playing"/>.</summary>
+    internal IReadOnlyList<ITorrentManagerFile> PlayedFilesFor(IReadOnlySet<string> playing) =>
+        _played.Where(kv => playing.Contains(kv.Key)).Select(kv => kv.Value).Distinct().ToList();
+
     /// <summary>True if another file of this torrent is being read right now (a season pack's other episode, say).</summary>
     public bool IsReadingOtherThan(ITorrentManagerFile file) => _readers.Any(kv => kv.Value > 0 && kv.Key != file);
 
@@ -107,7 +118,6 @@ public sealed class TorrentSession
     /// <param name="playback">True for a player watching it; false for pre-loads and checks.</param>
     public async Task<StreamLease> OpenAsync(ITorrentManagerFile file, CancellationToken ct, bool playback = false)
     {
-        Interlocked.Exchange(ref _parkCts, null)?.Cancel(); // someone's reading again: don't pause
         NetworkGuard.Require(); // kill switch
         await _setup.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -126,8 +136,10 @@ public sealed class TorrentSession
             }
 
             // Only the files being read are downloaded (never switch off one that someone is reading: a season pack's
-            // other episode, or the video while its subtitles are fetched). This also resumes a paused torrent.
-            foreach (var other in Manager.Files.Where(f => f != file && f.Priority != Priority.DoNotDownload && _readers.GetValueOrDefault(f) <= 0))
+            // other episode, or the video while its subtitles are fetched; nor one a player has paused or is playing
+            // from what Jellyfin already read). This also resumes a paused torrent.
+            var playing = TorrentEngine.PlayingFiles(this);
+            foreach (var other in Manager.Files.Where(f => f != file && f.Priority != Priority.DoNotDownload && _readers.GetValueOrDefault(f) <= 0 && !playing.Contains(f)))
             {
                 await Manager.SetFilePriorityAsync(other, Priority.DoNotDownload).ConfigureAwait(false);
             }
@@ -147,6 +159,8 @@ public sealed class TorrentSession
             }
 
             Interlocked.Increment(ref _activeStreams);
+            Interlocked.Exchange(ref _parkCts, null)?.Cancel(); // someone's reading again: don't pause (only once it's open,
+                                                                // so a request that fails above leaves the pause in place)
             _readers.AddOrUpdate(file, 1, (_, n) => n + 1);
             if (playback)
             {
@@ -248,9 +262,16 @@ public sealed class TorrentSession
                         return;
                     }
 
-                    // Paused, or playing from what Jellyfin already read: still being watched. Look again later.
-                    if (TorrentEngine.IsPlaying(InfoHash))
+                    // Paused, or playing from what Jellyfin already read: still being watched. Keep that file going (only
+                    // that one: a pre-load of the next episode from the same pack stops as usual) and look again later.
+                    var playing = TorrentEngine.PlayingFiles(this);
+                    if (playing.Count > 0)
                     {
+                        foreach (var f in Manager.Files.Where(f => f.Priority != Priority.DoNotDownload && !playing.Contains(f)))
+                        {
+                            await Manager.SetFilePriorityAsync(f, Priority.DoNotDownload).ConfigureAwait(false);
+                        }
+
                         SchedulePause();
                         return;
                     }
